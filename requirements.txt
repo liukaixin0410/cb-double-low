@@ -1,0 +1,8 @@
+# 运行时依赖（零成本，全部开源免费源）
+pandas==2.3.3
+numpy==2.0.2
+pyarrow==21.0.0
+requests==2.32.5
+PyYAML==6.0.3
+pytest==8.4.2
+akshare>=1.12

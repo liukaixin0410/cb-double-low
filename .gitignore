@@ -1,0 +1,12 @@
+data/raw/
+data/parquet/
+data/logs/
+data/manifest.json
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.venv/
+.screenshots/
+.trae-html-share-packages/
+data/lite/failures.txt

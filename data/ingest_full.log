@@ -1,0 +1,18 @@
+/Users/liukaixin/Library/Python/3.9/lib/python/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+数据版本 v20261220T151424Z
+cb_basic: 1067 只（已退市 763 只）
+cb_daily: 803697 行；cb_valuation: 832960 行
+stock_daily: 848588 行
+Traceback (most recent call last):
+  File "/Users/liukaixin/Desktop/trae/可转债/scripts/ingest_all.py", line 83, in <module>
+    raise SystemExit(main())
+  File "/Users/liukaixin/Desktop/trae/可转债/scripts/ingest_all.py", line 58, in main
+    events = pipeline.build_events(basic_sub)
+  File "/Users/liukaixin/Desktop/trae/可转债/cbquant/data/pipeline.py", line 277, in build_events
+    self.store.write("cb_event", events, source_note="巨潮公告标题抽取 + 东财摘牌日 + K线反推最后交易日")
+  File "/Users/liukaixin/Desktop/trae/可转债/cbquant/data/store.py", line 33, in write
+    clean = schema.validate(table, df)
+  File "/Users/liukaixin/Desktop/trae/可转债/cbquant/data/schema.py", line 109, in validate
+    raise SchemaError(f"{table}: available_date 早于 effective_date，共 {len(bad)} 行")
+cbquant.data.schema.SchemaError: cb_event: available_date 早于 effective_date，共 689 行

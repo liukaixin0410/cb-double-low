@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>改良双低 · 可转债操作台</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#121722; --panel2:#161d2b; --line:#232c3d;
+    --text:#d7deeb; --muted:#8b97ab; --accent:#3fd0c9; --accent2:#f0b429;
+    --up:#ff5d5d; --down:#2ecc71; --warn:#f0b429;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:13px;line-height:1.5}
+  .num{font-variant-numeric:tabular-nums;font-family:"SF Mono",Menlo,Consolas,monospace}
+  header{padding:18px 24px 12px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#101623,#0b0e14)}
+  h1{margin:0;font-size:18px;font-weight:600;letter-spacing:.5px}
+  h1 span{color:var(--accent);font-weight:400;font-size:12px;margin-left:10px}
+  .meta{margin-top:6px;color:var(--muted);font-size:12px;display:flex;gap:18px;flex-wrap:wrap}
+  .meta b{color:var(--text);font-weight:500}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);
+    border-bottom:1px solid var(--line)}
+  .kpi{background:var(--panel);padding:12px 20px}
+  .kpi .k{color:var(--muted);font-size:11px}
+  .kpi .v{font-size:19px;margin-top:2px}
+  nav{display:flex;gap:2px;padding:10px 24px 0;border-bottom:1px solid var(--line);background:var(--panel)}
+  nav button{background:transparent;border:none;color:var(--muted);padding:8px 16px;cursor:pointer;
+    font-size:13px;border-bottom:2px solid transparent}
+  nav button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  main{padding:16px 24px 60px}
+  section{display:none}
+  section.on{display:block}
+  h2{font-size:14px;margin:18px 0 8px;font-weight:600;display:flex;align-items:center;gap:10px}
+  h2 small{color:var(--muted);font-weight:400;font-size:12px}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line)}
+  th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:500;
+    font-size:11px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);
+    cursor:pointer;white-space:nowrap;user-select:none}
+  th:hover{color:var(--text)}
+  th.sorted{color:var(--accent)}
+  td{padding:7px 10px;border-bottom:1px solid #1a2230;white-space:nowrap}
+  tbody tr:hover{background:#18202e}
+  tbody tr{cursor:pointer}
+  .r{text-align:right}
+  .up{color:var(--up)} .down{color:var(--down)} .warn{color:var(--warn)}
+  .tag{display:inline-block;padding:1px 7px;border-radius:3px;font-size:11px;background:#1c2636;color:var(--muted)}
+  .tag.buy{background:#3a1f1f;color:#ff8f8f}
+  .tag.hold{background:#173026;color:#6ee7a8}
+  .tag.sell{background:#33260f;color:#f0b429}
+  .note{color:var(--muted);font-size:12px;margin:10px 0;padding:10px 12px;background:var(--panel);
+    border-left:2px solid var(--accent)}
+  .toolbar{display:flex;gap:10px;align-items:center;margin:10px 0}
+  input,select{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    padding:6px 10px;border-radius:4px;font-size:12px;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  .chart{background:var(--panel);border:1px solid var(--line);padding:12px}
+  .rules{background:var(--panel);border:1px solid var(--line);padding:20px 24px;max-width:980px}
+  .rules h3{font-size:13px;color:var(--accent);margin:18px 0 6px}
+  .rules li{margin:4px 0;color:var(--text)}
+  .rules p{color:var(--muted)}
+  .drawer{position:fixed;top:0;right:0;width:520px;max-width:92vw;height:100%;background:#0f141e;
+    border-left:1px solid var(--line);transform:translateX(100%);transition:transform .18s ease;
+    overflow-y:auto;z-index:20;padding:20px 22px}
+  .drawer.on{transform:translateX(0)}
+  .drawer h3{margin:0 0 4px;font-size:16px}
+  .drawer .sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+  .kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:12.5px}
+  .kv .k{color:var(--muted)}
+  .close{position:absolute;top:14px;right:18px;cursor:pointer;color:var(--muted);font-size:18px}
+  .spark{width:100%;height:70px;margin:14px 0}
+  footer{color:#5c677a;font-size:11px;padding:20px 24px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <h1>改良双低 · 可转债操作台 <span id="strategyTag"></span></h1>
+  <div class="meta" id="metaLine"></div>
+</header>
+<div class="kpis" id="kpis"></div>
+<nav id="tabs">
+  <button data-tab="ops" class="on">下一交易日操作</button>
+  <button data-tab="pos">当前持仓</button>
+  <button data-tab="all">全量行情</button>
+  <button data-tab="flow">交易流水</button>
+  <button data-tab="equity">净值曲线</button>
+  <button data-tab="rules">规则与口径</button>
+</nav>
+<main>
+  <section id="ops" class="on">
+    <div class="note" id="opsNote"></div>
+    <div class="toolbar">
+      本金：
+      <input id="capInput" type="number" step="10000" min="10000" value="200000" style="width:120px">
+      <span style="color:var(--muted)">元，单券目标 <b id="perBondHint" class="num"></b> 元（90% 等权分 10 只，留 10% 现金）</span>
+    </div>
+    <h2>买入指令 <small id="buyHint"></small></h2>
+    <table id="buyTable"></table>
+    <h2>规则触发的卖出（回测账户） <small>回测账户当前持仓里已不满足持有条件的券，见「当前持仓」页</small></h2>
+    <table id="sellTable"></table>
+  </section>
+
+  <section id="pos">
+    <div class="note" id="posNote"></div>
+    <table id="posTable"></table>
+  </section>
+
+  <section id="all">
+    <div class="note" id="allNote"></div>
+    <div class="toolbar">
+      <input id="allQ" placeholder="搜索代码或名称">
+      <select id="allFilter">
+        <option value="">全部转债</option>
+        <option value="eligible">仅满足买入条件</option>
+        <option value="call">已公告强赎</option>
+        <option value="blocked">被规则剔除</option>
+      </select>
+      <span id="allCount" style="color:var(--muted)"></span>
+    </div>
+    <table id="allTable"></table>
+  </section>
+
+  <section id="flow">
+    <div class="toolbar">
+      <input id="q" placeholder="搜索代码或名称">
+      <select id="sideSel">
+        <option value="">全部方向</option>
+        <option value="买入">仅买入</option>
+        <option value="卖出">仅卖出</option>
+      </select>
+      <select id="yearSel"></select>
+      <span class="num" id="flowCount" style="color:var(--muted)"></span>
+    </div>
+    <table id="flowTable"></table>
+  </section>
+
+  <section id="equity">
+    <div class="note">回测净值（20 万初始资金，含佣金与 5bp 滑点）。下面同时给出回撤，用于观察风险预算。</div>
+    <div class="chart"><div id="equityChart"></div></div>
+    <div class="chart" style="margin-top:12px"><div id="ddChart"></div></div>
+  </section>
+
+  <section id="rules">
+    <div class="rules" id="rulesBox"></div>
+  </section>
+</main>
+
+<div class="drawer" id="drawer">
+  <span class="close" onclick="closeDrawer()">×</span>
+  <div id="drawerBody"></div>
+</div>
+
+<footer>
+  数据来源：东财基础信息与历史估值、新浪日线、巨潮公告；全部为 point-in-time 存储。
+  本页面是回测结果与规则推演，不构成投资建议；实际成交价以次日开盘为准，可能显著偏离参考价。
+</footer>
+
+<script>
+const DATA = /*__DATA__*/;
+
+const fmt = (v, d=2) => (v===null||v===undefined||Number.isNaN(v)) ? '—' : Number(v).toFixed(d);
+const money = v => (v===null||v===undefined) ? '—' : Math.round(v).toLocaleString('zh-CN');
+const pct = (v, d=2) => (v===null||v===undefined||Number.isNaN(v)) ? '—' : (v>=0?'+':'') + Number(v).toFixed(d) + '%';
+
+function renderMeta(){
+  const m = DATA.meta;
+  document.getElementById('strategyTag').textContent = m.data_version;
+  document.getElementById('metaLine').innerHTML = [
+    `最新交易日 <b>${m.last_trade_date}</b>`,
+    `上次调仓日 <b>${m.last_rebalance}</b>`,
+    `下次调仓日 <b>${m.next_rebalance || '—'}${m.next_rebalance_estimated?'（预计）':''}</b>`,
+    `调仓周期 <b>${m.rebalance_days} 个交易日</b>`,
+    `初始资金 <b>${money(m.initial_cash)} 元</b>`,
+    `单券预算 <b>${money(m.per_bond_budget)} 元</b>`,
+    `现金保留 <b>${(m.cash_weight*100).toFixed(0)}%</b>`,
+  ].join('');
+  const p = m.perf;
+  document.getElementById('kpis').innerHTML = [
+    ['累计收益', pct(p.total_return), p.total_return>=0?'up':'down'],
+    ['年化收益', pct(p.annual_return), p.annual_return>=0?'up':'down'],
+    ['最大回撤', pct(p.max_drawdown), 'down'],
+    ['夏普比率', fmt(p.sharpe,2), ''],
+    ['当前净值', money(p.final_equity) + ' 元', ''],
+  ].map(([k,v,c])=>`<div class="kpi"><div class="k">${k}</div><div class="v num ${c}">${v}</div></div>`).join('');
+  document.getElementById('opsNote').innerHTML =
+    `本页是「今天拿本金建仓」的指令：按 <b>${m.last_trade_date}</b> 收盘数据选出双低前 ${m.top_n}，` +
+    `下一次调仓日 <b>${m.next_rebalance || '—'}${m.next_rebalance_estimated?'（按工作日推算）':''}</b> 开盘买入。` +
+    `数量随本金自动换算，整 10 张为一手。表中<b>现价 = ${m.last_trade_date} 收盘价</b>，不是成交价；` +
+    `若次日开盘价高于现价 15%，回测规则是放弃该笔。` +
+    `下面卖出表属于<b>回测账户</b>（从 20 万滚到 ${money(m.perf.final_equity)} 元），与建仓本金无关，仅供对照。`;
+  document.getElementById('posNote').innerHTML =
+    `这是回测账户的当前持仓（初始 20 万，按回测规则滚到 ${money(m.perf.final_equity)} 元），` +
+    `用于核对策略真实运行状态；标记「待卖出」的券会在下一次调仓日按规则卖出。`;
+}
+
+function scoreCell(v,r){
+  if(v==null) return '<span class="tag sell">缺数据</span>';
+  return `<b class="${v>=70?'up':''}">${fmt(v,1)}</b> <span class="tag">${r.grade}</span>`;
+}
+const sortState = new WeakMap();
+function table(el, cols, rows, opts={}){
+  const st = sortState.get(el);
+  let sorted = rows;
+  if(st){
+    sorted = [...rows].sort((a,b)=>{
+      const x=a[st.key], y=b[st.key];
+      if(x===y) return 0;
+      if(x===null||x===undefined||x==='') return 1;
+      if(y===null||y===undefined||y==='') return -1;
+      return (x>y?1:-1) * (st.asc?1:-1);
+    });
+  }
+  const head = `<thead><tr>${cols.map(c=>{
+    const active = st && st.key===c.key;
+    const arrow = active ? (st.asc?' ▲':' ▼') : '';
+    return `<th data-k="${c.key}" class="${c.r?'r':''} sortable${active?' sorted':''}" title="点击切换升/降序">${c.label}${arrow}</th>`;
+  }).join('')}</tr></thead>`;
+  const body = sorted.map((r,i)=>{
+    const tds = cols.map(c=>{
+      let v = c.fmt ? c.fmt(r[c.key], r) : (r[c.key] ?? '—');
+      return `<td class="${c.r?'r num':''}">${v}</td>`;
+    }).join('');
+    return `<tr data-i="${i}">${tds}</tr>`;
+  }).join('');
+  el.innerHTML = head + `<tbody>${body || `<tr><td colspan="${cols.length}" style="color:var(--muted)">（无）</td></tr>`}</tbody>`;
+  if(opts.onRow){
+    el.querySelectorAll('tbody tr').forEach(tr=>{
+      tr.onclick = ()=> opts.onRow(sorted[+tr.dataset.i]);
+    });
+  }
+  el.querySelectorAll('th').forEach(th=>{
+    th.onclick = ()=>{
+      const k = th.dataset.k;
+      const cur = sortState.get(el);
+      sortState.set(el, {key: k, asc: cur && cur.key===k ? !cur.asc : true});
+      table(el, cols, rows, opts);
+    };
+  });
+}
+
+const baseCols = [
+  {key:'cb_code', label:'代码'},
+  {key:'cb_name', label:'名称'},
+  {key:'price', label:'参考价', r:1, fmt:v=>fmt(v,3)},
+  {key:'double_low', label:'双低值', r:1, fmt:v=>fmt(v,2)},
+  {key:'premium', label:'转股溢价率', r:1, fmt:v=>pct(v)},
+  {key:'days_to_maturity', label:'剩余天数', r:1, fmt:v=>v??'—'},
+  {key:'rating', label:'评级'},
+  {key:'amount_5d', label:'近5日成交额(万)', r:1, fmt:v=>v?money(v/1e4):'—'},
+];
+
+function currentCapital(){
+  const v = Number(document.getElementById('capInput').value);
+  return v > 0 ? v : 200000;
+}
+
+function renderOps(){
+  const cap = currentCapital();
+  const perBond = cap * (1 - DATA.meta.cash_weight) / DATA.meta.top_n;
+  document.getElementById('perBondHint').textContent = money(perBond);
+
+  const rows = DATA.buys.map(b=>{
+    const shares = Math.floor(perBond / b.price / 10) * 10;
+    return {...b, buy_shares: shares, buy_amount: shares * b.price};
+  });
+  const buyCols = [
+    {key:'rank', label:'排名', r:1},
+    {key:'cb_code', label:'代码'},
+    {key:'cb_name', label:'名称'},
+    {key:'price', label:'现价', r:1, fmt:v=>fmt(v,3)},
+    {key:'double_low', label:'双低值', r:1, fmt:v=>fmt(v,2)},
+    {key:'score', label:'评分', r:1, fmt:scoreCell},
+    {key:'premium', label:'转股溢价率', r:1, fmt:v=>pct(v)},
+    {key:'days_to_maturity', label:'剩余天数', r:1, fmt:v=>v??'—'},
+    {key:'rating', label:'评级'},
+    {key:'amount_5d', label:'近5日成交额(万)', r:1, fmt:v=>v?money(v/1e4):'—'},
+    {key:'buy_shares', label:'买入(张)', r:1},
+    {key:'buy_amount', label:'预计金额', r:1, fmt:v=>money(v)},
+    {key:'gap_skip_price', label:'放弃线(高开)', r:1, fmt:v=>fmt(v,2)},
+  ];
+  table(document.getElementById('buyTable'), buyCols, rows, {onRow:openDrawer});
+  document.getElementById('buyHint').textContent =
+    `共 ${rows.length} 只，按双低值升序；数量按 ${money(cap)} 元本金折算，整 10 张为一手`;
+
+  const sellCols = [
+    {key:'cb_code', label:'代码'},{key:'cb_name', label:'名称'},
+    {key:'score', label:'评分', r:1, fmt:scoreCell},
+    {key:'shares', label:'回测持仓(张)', r:1},
+    {key:'avg_cost', label:'成本价', r:1, fmt:v=>fmt(v,3)},
+    {key:'price', label:'现价', r:1, fmt:v=>fmt(v,3)},
+    {key:'pnl', label:'浮动盈亏', r:1, fmt:v=>`<span class="${v>=0?'up':'down'}">${money(v)}</span>`},
+    {key:'sell_reason', label:'卖出原因'},
+  ];
+  table(document.getElementById('sellTable'), sellCols, DATA.sells, {onRow:openDrawer});
+}
+
+function renderPositions(){
+  const rows = [...DATA.holds, ...DATA.sells];
+  const cols = [
+    {key:'cb_code', label:'代码'},{key:'cb_name', label:'名称'},
+    {key:'score', label:'评分', r:1, fmt:scoreCell},
+    {key:'shares', label:'持仓(张)', r:1},
+    {key:'avg_cost', label:'成本价', r:1, fmt:v=>fmt(v,3)},
+    {key:'price', label:'现价', r:1, fmt:v=>fmt(v,3)},
+    {key:'market_value', label:'市值', r:1, fmt:v=>money(v)},
+    {key:'pnl', label:'浮动盈亏', r:1, fmt:v=>`<span class="${v>=0?'up':'down'}">${money(v)}</span>`},
+    {key:'pnl_pct', label:'盈亏率', r:1, fmt:v=>`<span class="${v>=0?'up':'down'}">${pct(v)}</span>`},
+    {key:'sell_reason', label:'状态', fmt:(v)=>v?`<span class="tag sell">待卖出</span>`:`<span class="tag hold">持有</span>`},
+  ];
+  table(document.getElementById('posTable'), cols, rows, {onRow:openDrawer});
+}
+
+function renderAll(){
+  const q = document.getElementById('allQ').value.trim();
+  const f = document.getElementById('allFilter').value;
+  let rows = DATA.all_bonds.filter(b=>{
+    if(q && !(b.cb_code.includes(q) || (b.cb_name||'').includes(q))) return false;
+    if(f==='eligible' && !b.eligible) return false;
+    if(f==='call' && !b.call_announced) return false;
+    if(f==='blocked' && b.eligible) return false;
+    return true;
+  });
+  document.getElementById('allCount').textContent =
+    `共 ${rows.length} 只 / 全市场 ${DATA.all_bonds.length} 只，其中满足买入条件 ${DATA.all_bonds.filter(b=>b.eligible).length} 只`;
+  const cols = [
+    {key:'rank', label:'双低排名', r:1},
+    {key:'cb_code', label:'代码'},
+    {key:'cb_name', label:'名称'},
+    {key:'price', label:'现价', r:1, fmt:v=>fmt(v,3)},
+    {key:'double_low', label:'双低值', r:1, fmt:v=>fmt(v,2)},
+    {key:'score', label:'评分', r:1, fmt:scoreCell},
+    {key:'premium', label:'转股溢价率', r:1, fmt:v=>pct(v)},
+    {key:'days_to_maturity', label:'剩余天数', r:1, fmt:v=>v??'—'},
+    {key:'rating', label:'评级'},
+    {key:'amount_5d', label:'近5日成交额(万)', r:1, fmt:v=>v?money(v/1e4):'—'},
+    {key:'eligible', label:'状态', fmt:(v,r)=> v
+        ? '<span class="tag hold">可买</span>'
+        : `<span class="tag sell" title="${r.block_reason}">${r.block_reason||'剔除'}</span>`},
+  ];
+  table(document.getElementById('allTable'), cols, rows, {onRow:openDrawer});
+}
+
+let flowRows = [];
+function renderFlow(){
+  const q = document.getElementById('q').value.trim();
+  const side = document.getElementById('sideSel').value;
+  const year = document.getElementById('yearSel').value;
+  const rows = DATA.trades.filter(t=>{
+    if(side && t.side!==side) return false;
+    if(year && !t.date.startsWith(year)) return false;
+    if(q && !(t.code.includes(q) || (t.name||'').includes(q))) return false;
+    return true;
+  }).slice().reverse();
+  flowRows = rows;
+  document.getElementById('flowCount').textContent = `共 ${rows.length} 笔`;
+  const cols = [
+    {key:'date', label:'成交日'},
+    {key:'code', label:'代码'},
+    {key:'name', label:'名称'},
+    {key:'side', label:'方向', fmt:v=>`<span class="tag ${v==='买入'?'buy':'sell'}">${v}</span>`},
+    {key:'shares', label:'数量(张)', r:1},
+    {key:'price', label:'成交价', r:1, fmt:v=>fmt(v,3)},
+    {key:'cur_price', label:'现价', r:1, fmt:v=>fmt(v,3)},
+    {key:'amount', label:'成交额', r:1, fmt:v=>money(v)},
+    {key:'pnl', label:'已实现盈亏', r:1, fmt:v=>v===null?'—':`<span class="${v>=0?'up':'down'}">${money(v)}</span>`},
+    {key:'reason', label:'原因'},
+  ];
+  table(document.getElementById('flowTable'), cols, rows, {
+    onRow: r => openDrawerByCode(r.code)
+  });
+}
+
+function lineChart(el, points, color, fill, zeroLine){
+  const w = el.clientWidth || 900, h = 260, pad = {l:56,r:16,t:14,b:22};
+  const ys = points.map(p=>p[1]);
+  let min = Math.min(...ys), max = Math.max(...ys);
+  if(zeroLine){ min = Math.min(min, 0); max = Math.max(max, 0); }
+  const span = (max-min)||1;
+  const x = i => pad.l + i*(w-pad.l-pad.r)/Math.max(points.length-1,1);
+  const y = v => pad.t + (max-v)*(h-pad.t-pad.b)/span;
+  const d = points.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+  const area = d + `L${x(points.length-1).toFixed(1)},${h-pad.b}L${pad.l},${h-pad.b}Z`;
+  const ticks = [0,0.25,0.5,0.75,1].map(t=>{
+    const v = max - t*span;
+    return `<line x1="${pad.l}" x2="${w-pad.r}" y1="${pad.t+t*(h-pad.t-pad.b)}" y2="${pad.t+t*(h-pad.t-pad.b)}"
+      stroke="#1e2836"/><text x="${pad.l-8}" y="${pad.t+t*(h-pad.t-pad.b)+4}" fill="#6b7789" font-size="10"
+      text-anchor="end">${zeroLine? (v*100).toFixed(1)+'%' : money(v)}</text>`;
+  }).join('');
+  const dates = points.length ? [points[0][0], points[Math.floor(points.length/2)][0], points[points.length-1][0]] : [];
+  el.innerHTML = `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}">
+    ${ticks}
+    <path d="${area}" fill="${fill}" opacity="0.16"/>
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="1.6"/>
+    ${dates.map((dt,i)=>{
+      const xpos = [pad.l, w/2, w-pad.r][i];
+      return `<text x="${xpos}" y="${h-4}" fill="#6b7789" font-size="10"
+        text-anchor="${i===0?'start':i===1?'middle':'end'}">${dt}</text>`;
+    }).join('')}
+  </svg>`;
+}
+
+function renderCharts(){
+  const eq = DATA.equity;
+  lineChart(document.getElementById('equityChart'), eq, '#3fd0c9', '#3fd0c9', false);
+  let peak = eq[0][1], dd = [];
+  eq.forEach(([d,v])=>{ peak = Math.max(peak, v); dd.push([d, v/peak-1]); });
+  lineChart(document.getElementById('ddChart'), dd, '#f0b429', '#f0b429', true);
+}
+
+function sparkline(values){
+  if(!values || values.length<2) return '';
+  const w=460,h=70,min=Math.min(...values),max=Math.max(...values),span=(max-min)||1;
+  const pts = values.map((v,i)=>`${(i*(w-8)/ (values.length-1)+4).toFixed(1)},${(h-6-(v-min)*(h-14)/span).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none"
+    stroke="#3fd0c9" stroke-width="1.5"/></svg>`;
+}
+
+function openDrawerByCode(code){
+  const all = [...DATA.buys, ...DATA.holds, ...DATA.sells];
+  const row = all.find(r=>r.cb_code===code);
+  if(row) openDrawer(row);
+}
+
+function openDrawer(r){
+  const kvs = [
+    ['债券代码', r.cb_code], ['债券简称', r.cb_name],
+    ['正股', `${r.stock_name||''} ${r.stock_code||''}`],
+    ['评级', r.rating||'—'],
+    ['发行规模', r.issue_size? r.issue_size+' 亿元':'—'],
+    ['上市日', r.list_date||'—'], ['到期日', r.expire_date||'—'],
+    ['剩余期限', r.days_to_maturity!=null? r.days_to_maturity+' 天':'—'],
+    ['转股价', fmt(r.conversion_price,3)],
+    ['转股溢价率', pct(r.premium)],
+    ['纯债价值', fmt(r.pure_bond_value,2)],
+    ['纯债溢价率', pct(r.pure_bond_premium)],
+    ['双低值', fmt(r.double_low,2)],
+    ['现价', fmt(r.price,3)],
+    ['近5日成交额', r.amount_5d? money(r.amount_5d/1e4)+' 万':'—'],
+    ['价格历史分位', r.price_pct_250!=null? (r.price_pct_250*100).toFixed(0)+'%':'—'],
+    ['正股20日动量', pct(r.stock_mom_20)],
+    ['近30日强赎触发天数', r.call_days_30!=null? r.call_days_30+' 天':'—'],
+    ['强赎状态', r.call_announced? '<span class="warn">已公告强赎</span>':'未公告'],
+  ];
+  if(r.shares!=null){
+    kvs.push(['持仓数量', r.shares+' 张'], ['持仓成本', fmt(r.avg_cost,3)],
+             ['当前市值', money(r.market_value)+' 元'], ['浮动盈亏', money(r.pnl)+' 元']);
+  }
+  if(r.sell_reason) kvs.push(['卖出原因', r.sell_reason]);
+  if(r.suggest_shares!=null) kvs.push(['建议买入', `${r.suggest_shares} 张（约 ${money(r.suggest_amount)} 元）`]);
+  const s = DATA.stocks[r.stock_code] || {};
+  const stockRows = [
+    ['正股名称', s.stock_name || r.stock_name || '—'],
+    ['正股现价', fmt(s.price,3)],
+    ['总市值', s.total_mv!=null? fmt(s.total_mv,2)+' 亿元':'—'],
+    ['流通市值', s.float_mv!=null? fmt(s.float_mv,2)+' 亿元':'—'],
+    ['市盈率 PE(TTM)', fmt(s.pe_ttm,2)],
+    ['市净率 PB', fmt(s.pb,2)],
+    ['ROE', s.roe!=null? fmt(s.roe,2)+'%':'—'],
+    ['毛利率', s.gross_margin!=null? fmt(s.gross_margin,2)+'%':'—'],
+    ['资产负债率', s.debt_ratio!=null? fmt(s.debt_ratio,2)+'%':'—'],
+    ['归母净利增速', s.profit_growth!=null? pct(s.profit_growth):'—'],
+    ['财报期', s.report_period || '—'],
+  ];
+  document.getElementById('drawerBody').innerHTML = `
+    <h3>${r.cb_name} <span class="num" style="color:var(--muted);font-size:13px">${r.cb_code}</span></h3>
+    <div class="sub">最近 60 个交易日收盘价</div>
+    ${sparkline(DATA.spark[r.cb_code])}
+    <div class="kv">${kvs.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>
+    <h3 style="margin-top:18px">策略评分 <span style="font-size:12px;color:var(--muted);font-weight:400">${fmt(r.score,1)} 分 · ${r.grade} 级 · ${r.buy_line?'达到 70 分买入线':'未达 70 分买入线'}</span></h3>
+    <table style="font-size:12px">
+      <thead><tr><th>分项</th><th class="r">得分</th><th class="r">满分</th></tr></thead>
+      <tbody>${(r.score_parts||[]).map(p=>`<tr><td>${p.name}</td><td class="r num">${fmt(p.score,1)}</td><td class="r num">${p.max||'不计'}</td></tr>`).join('')}</tbody>
+    </table>
+    <div class="note" style="margin-top:10px;font-size:11px">总分 = 实际得分 ÷ 有数据分项满分 × 100（缺失分项不计入分母）。到期收益率未接入；正股基本面为当前快照，非历史值；信用项用当前评级作弱代理。</div>
+    <h3 style="margin-top:18px">正股信息 <span style="font-size:11px;color:var(--warn);font-weight:400">当前快照，非历史值</span></h3>
+    <div class="kv">${stockRows.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>`;
+  document.getElementById('drawer').classList.add('on');
+}
+function closeDrawer(){ document.getElementById('drawer').classList.remove('on'); }
+
+function renderRules(){
+  const m = DATA.meta;
+  document.getElementById('rulesBox').innerHTML = `
+    <h3>一、选券</h3>
+    <ul>
+      <li>双低值 = 转债收盘价 + 转股溢价率（百分点），越小越便宜。</li>
+      <li>剔除已公告强赎、正股行情或溢价率缺失、近 5 日成交额低于 500 万、剩余期限不足 90 天的券。</li>
+      <li>按双低值升序取前 ${m.top_n} 只。</li>
+    </ul>
+    <h3>二、买入</h3>
+    <ul>
+      <li>信号在调仓日收盘生成，下一交易日开盘成交；成交价 = 开盘价 × (1 + 5bp 滑点)。</li>
+      <li>每只预算 ${money(m.per_bond_budget)} 元（总资金 90% 平分），保留 ${(m.cash_weight*100).toFixed(0)}% 现金。</li>
+      <li>单笔不超过当日成交额 10%；次日高开超过参考价 15% 放弃该笔；最小调仓金额为净值 0.5%。</li>
+    </ul>
+    <h3>三、卖出</h3>
+    <ul>
+      <li>跌出双低前 ${m.top_n}：下一次调仓日开盘全部卖出（本回测 95% 的卖出属于这一类）。</li>
+      <li>已公告强赎：最后交易日前 5 天强制退出；本回测中通常在公告后的下一次调仓就提前卖出。</li>
+      <li>退市或到期：按最后一个交易日收盘价强制结算。</li>
+      <li>没有止损线、没有评分阈值，退出完全由排名和风险事件驱动。</li>
+    </ul>
+    <h3>五、评分（第二层对比，不参与买入决策）</h3>
+    <ul>
+      <li>权重：双低值与价格分位 25、纯债价值与债底 20（到期收益率未接入）、正股基本面 15、转股溢价率 15、流动性 10、信用与偿债能力 10、条款风险 5。</li>
+      <li>总分 = 实际得分 ÷ 有数据分项满分 × 100，缺失分项不计入分母；≥70 视为达到买入线。</li>
+      <li>等级：S ≥85、A 75–85、B 65–75、C 55–65、D &lt;55。</li>
+      <li>本页买卖仍由双低值排序决定；评分只用于横向比较，二者不一致是正常的（例如闻泰、皖天评分偏低但双低排名靠前）。</li>
+      <li>正股基本面取自当前快照，不是历史值；信用项用当前评级作弱代理，不能替代历史评级序列。</li>
+    </ul>
+    <h3>四、成本与口径</h3>
+    <ul>
+      <li>佣金万分之 1、双边收取；滑点 5bp；10 张为一手。</li>
+      <li>成交额由「成交量 × 收盘价」估算，非交易所原始成交额。</li>
+      <li>历史评级序列不可得，本策略没有评级/ST/财务信用筛选，这是当前最大的风险敞口。</li>
+      <li>当前页面展示的是回测推演，不是实盘信号；实际下单前需人工复核价格与流动性。</li>
+    </ul>`;
+}
+
+// 初始化
+renderMeta();
+renderOps();
+renderPositions();
+(function initFlow(){
+  const years = [...new Set(DATA.trades.map(t=>t.date.slice(0,4)))].sort().reverse();
+  const sel = document.getElementById('yearSel');
+  sel.innerHTML = '<option value="">全部年份</option>' + years.map(y=>`<option>${y}</option>`).join('');
+  ['q','sideSel','yearSel'].forEach(id=>{
+    document.getElementById(id).addEventListener('input', renderFlow);
+    document.getElementById(id).addEventListener('change', renderFlow);
+  });
+  document.getElementById('capInput').addEventListener('input', renderOps);
+  document.getElementById('allNote').innerHTML =
+    `最新交易日 <b>${DATA.meta.last_trade_date}</b> 全市场在市转债，字段与买入表一致，默认按双低值升序。` +
+    `状态列给出未通过买入规则的具体原因；点击任意行查看完整详情与正股信息。`;
+  ['allQ','allFilter'].forEach(id=>{
+    document.getElementById(id).addEventListener('input', renderAll);
+    document.getElementById(id).addEventListener('change', renderAll);
+  });
+  renderAll();
+  renderFlow();
+})();
+renderCharts();
+renderRules();
+window.addEventListener('resize', renderCharts);
+document.querySelectorAll('#tabs button').forEach(btn=>{
+  btn.onclick = ()=>{
+    document.querySelectorAll('#tabs button').forEach(b=>b.classList.remove('on'));
+    document.querySelectorAll('main section').forEach(s=>s.classList.remove('on'));
+    btn.classList.add('on');
+    document.getElementById(btn.dataset.tab).classList.add('on');
+    if(btn.dataset.tab==='equity') renderCharts();
+  };
+});
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeDrawer(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+{
+  "generated_at": "2026-12-20 23:32:39",
+  "version": "v20261220T151424Z",
+  "p0_1": {
+    "rating_available": "仅当前评级，无历史评级变动序列",
+    "degradation": "低价增强的信用筛选改用「正股ST状态 + 财务指标」，评级维度标注为不可回测",
+    "passed_as_is": false,
+    "blocking": false
+  },
+  "p0_2": {
+    "checked": 701,
+    "ok": 682,
+    "ratio": 0.9729,
+    "median_coverage": 0.9972,
+    "no_bars": [
+      "404001",
+      "404003",
+      "404004"
+    ],
+    "no_bars_count": 3,
+    "low_coverage": [
+      {
+        "cb_code": "123029",
+        "cb_name": "英科转债",
+        "coverage": 0.302
+      },
+      {
+        "cb_code": "128007",
+        "cb_name": "通鼎转债",
+        "coverage": 0.634
+      },
+      {
+        "cb_code": "128044",
+        "cb_name": "岭南转债",
+        "coverage": 0.715
+      },
+      {
+        "cb_code": "127033",
+        "cb_name": "中装转2",
+        "coverage": 0.772
+      },
+      {
+        "cb_code": "128011",
+        "cb_name": "汽模转债",
+        "coverage": 0.786
+      },
+      {
+        "cb_code": "128012",
+        "cb_name": "辉丰转债",
+        "coverage": 0.797
+      },
+      {
+        "cb_code": "128005",
+        "cb_name": "齐翔转债",
+        "coverage": 0.812
+      },
+      {
+        "cb_code": "113008",
+        "cb_name": "电气转债",
+        "coverage": 0.814
+      },
+      {
+        "cb_code": "128114",
+        "cb_name": "正邦转债",
+        "coverage": 0.859
+      },
+      {
+        "cb_code": "128060",
+        "cb_name": "中装转债",
+        "coverage": 0.859
+      },
+      {
+        "cb_code": "123004",
+        "cb_name": "铁汉转债",
+        "coverage": 0.887
+      },
+      {
+        "cb_code": "128089",
+        "cb_name": "麦米转债",
+        "coverage": 0.891
+      },
+      {
+        "cb_code": "110031",
+        "cb_name": "航信转债",
+        "coverage": 0.899
+      }
+    ],
+    "low_coverage_count": 13,
+    "tail_mismatch_count": 3,
+    "passed": true
+  },
+  "p0_3": {
+    "call_announce_count": 413,
+    "with_last_trade_date": 413,
+    "call_ratio": 1.0,
+    "delisted_scope": 698,
+    "redemption_covered": 691,
+    "redemption_ratio": 0.99,
+    "delist_consistency": 0.9952,
+    "uncovered": [
+      "110072",
+      "113578",
+      "123015",
+      "123099",
+      "127033",
+      "128100",
+      "128114"
+    ],
+    "uncovered_count": 7,
+    "passed": true
+  },
+  "core": {
+    "cb_daily_rows": 803697,
+    "cb_daily_codes": 1063,
+    "cb_daily_days": 4724,
+    "date_range": [
+      "2007-07-12",
+      "2026-12-18"
+    ],
+    "valuation_rows": 832960,
+    "valuation_to_daily_ratio": 1.0364,
+    "premium_coverage": 0.9711,
+    "conversion_price_coverage": 0.4455,
+    "stock_rows": 848588
+  },
+  "cross_check": {
+    "sampled": 30,
+    "median_rel_diff": 0.0,
+    "p95_rel_diff": 0.000106,
+    "codes_within_tolerance": 1.0,
+    "passed": true
+  },
+  "go": true
+}

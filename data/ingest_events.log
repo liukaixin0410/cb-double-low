@@ -1,0 +1,11 @@
+/Users/liukaixin/Library/Python/3.9/lib/python/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+数据版本 v20261220T152314Z
+cb_event: 8236 行
+完成。仓库清单：
+  cb_basic               1067 行  2007-07-12 ~ 2026-12-14
+  cb_daily             803697 行  2007-07-12 ~ 2026-12-18
+  cb_valuation         832960 行  2007-07-02 ~ 2026-12-18
+  index_daily            3151 行  2014-01-02 ~ 2026-12-18
+  stock_daily          848588 行  2007-04-17 ~ 2026-12-18
+  cb_event               8236 行  2008-02-26 ~ 2027-01-25

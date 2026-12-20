@@ -1,0 +1,43 @@
+project:
+  name: cbquant
+  timezone: Asia/Shanghai
+
+data:
+  raw_dir: data/raw
+  parquet_dir: data/parquet
+  log_dir: data/logs
+  manifest: data/manifest.json
+  history_start: "2014-01-01"
+  request:
+    timeout: 20
+    retries: 3
+    backoff: 1.6
+    min_interval: 0.08
+    workers: 6
+
+pit:
+  # 回测/因子层唯一允许的读取方式：available_date <= trade_date
+  read_gate: available_date
+  strict: true
+
+universe:
+  # 数据源里出现以下状态的券不进入候选池，但必须保留在仓库中
+  exchange_suffix:
+    SH: "1"
+    SZ: "0"
+  benchmark_index: "000832"
+
+backtest:
+  initial_cash: 200000
+  commission_rate: 0.0001
+  min_commission: 0.0
+  slippage_bps: 5
+  lot_size: 10
+
+portfolio:
+  low_price_weight: 0.45
+  double_low_weight: 0.45
+  cash_weight: 0.10
+  rebalance_days: 14
+  max_single_position: 0.10
+  max_issuer_position: 0.10
