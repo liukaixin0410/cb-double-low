@@ -12,6 +12,52 @@ import numpy as np
 import pandas as pd
 
 
+# 转债评级由高到低的标准排序（东财评级口径）；BBB+ 为买入信用下限
+RATING_ORDER = [
+    "AAA", "AA+", "AA", "AA-", "A+", "A", "A-",
+    "BBB+", "BBB", "BBB-", "BB+", "BB", "BB-",
+    "B+", "B", "B-", "CCC", "CC", "C", "D",
+]
+MIN_RATING = "BBB+"
+
+
+def rating_rank(rating: Optional[str]) -> Optional[int]:
+    """评级在 RATING_ORDER 中的序号；空值或无法识别返回 None。"""
+    key = str(rating or "").strip().upper()
+    return RATING_ORDER.index(key) if key in RATING_ORDER else None
+
+
+def is_rating_below(rating: Optional[str], threshold: str = MIN_RATING) -> Optional[bool]:
+    """是否严格低于 threshold（如 BBB- 及以下）。评级缺失/无法识别返回 None。"""
+    rank = rating_rank(rating)
+    if rank is None:
+        return None
+    return rank > RATING_ORDER.index(threshold)
+
+
+def is_st_stock_name(name: Optional[str]) -> bool:
+    """正股简称是否带 ST 风险警示（含 *ST、S*ST、ST 等）。"""
+    return isinstance(name, str) and "ST" in name.upper()
+
+
+def credit_risk_reason(rating: Optional[str], stock_name: Optional[str]) -> Optional[str]:
+    """信用硬规则命中原因；未命中返回 None。
+
+    - 正股 ST：真实风险警示；
+    - 评级低于 BBB+：真实低评级；
+    - 评级缺失：无法判断，保守拦截（与“缺数据不满足硬筛选”一致），
+      但评分层不把缺失伪装成 0 分。
+    """
+    if is_st_stock_name(stock_name):
+        return "正股ST"
+    rank = rating_rank(rating)
+    if rank is None:
+        return "评级缺失"
+    if rank > RATING_ORDER.index(MIN_RATING):
+        return f"评级低于{MIN_RATING}"
+    return None
+
+
 @dataclass
 class StrategyConfig:
     name: str
@@ -52,7 +98,7 @@ def filter_low_price(panel: pd.DataFrame) -> StrategyOutput:
     base = base[base["days_to_maturity"] >= cfg.min_remaining_days]
 
     rejected["强赎执行阶段"] = _reject_counts(base["call_announced"])
-    base = base[~base["call_announced"]]
+    base = base[~base["call_announced"].astype(bool)]
 
     rejected["数据缺失"] = _reject_counts(base["data_flags"] != "")
     base = base[base["data_flags"] == ""]
@@ -63,8 +109,14 @@ def filter_low_price(panel: pd.DataFrame) -> StrategyOutput:
     return StrategyOutput(signals=signals, rejected=rejected)
 
 
-def filter_double_low(panel: pd.DataFrame) -> StrategyOutput:
-    """改良双低：双低值升序 + 与低价增强相同的可信度门槛。"""
+def filter_double_low(
+    panel: pd.DataFrame, stock_names: Optional[Dict[str, str]] = None
+) -> StrategyOutput:
+    """改良双低：信用硬门槛 + 双低值升序 + 可信度门槛。
+
+    stock_names: {cb_code: 正股简称}，用于 ST 判定；panel 自带 stock_name
+    列时优先使用。评级取 panel.rating 列（当前快照，非历史 PIT）。
+    """
     cfg = StrategyConfig(
         name="double_low", price_min=0.0, price_max=1e9,
         min_weeks_amount=5_000_000.0, min_remaining_days=90, top_n=10,
@@ -72,8 +124,21 @@ def filter_double_low(panel: pd.DataFrame) -> StrategyOutput:
     base = panel.copy()
     rejected: Dict[str, int] = {}
 
+    # 信用硬门槛：正股 ST 或评级低于 BBB+（评级缺失同样拦截）
+    if "stock_name" in base.columns:
+        name_series = base["stock_name"]
+    else:
+        name_series = base["cb_code"].map(stock_names or {})
+    rating_series = base["rating"] if "rating" in base.columns else pd.Series(None, index=base.index)
+    credit_bad = [
+        credit_risk_reason(rating, name) is not None
+        for rating, name in zip(rating_series, name_series)
+    ]
+    rejected["ST或评级低于BBB+"] = int(pd.Series(credit_bad, index=base.index).sum())
+    base = base[~pd.Series(credit_bad, index=base.index)]
+
     rejected["强赎执行阶段"] = _reject_counts(base["call_announced"])
-    base = base[~base["call_announced"]]
+    base = base[~base["call_announced"].astype(bool)]
 
     rejected["数据缺失"] = _reject_counts(base["data_flags"] != "")
     base = base[base["data_flags"] == ""]
@@ -164,11 +229,26 @@ def score_double_low(detail: dict, stock: Optional[dict] = None) -> dict:
         s = 10 if amount >= 1e8 else 8 if amount >= 5e7 else 5 if amount >= 2e7 else 3 if amount >= 5e6 else 0
     add("流动性", s, 10, amount is not None)
 
-    # 6) 信用与偿债能力 10（用当前评级作弱代理）
-    rating_score = {
+    # 6) 信用与偿债能力 10（当前评级 + 正股 ST 硬规则）
+    rating_score_table = {
         "AAA": 10, "AA+": 8, "AA": 6, "AA-": 4.5, "A+": 3, "A": 2, "A-": 1, "BBB+": 0.5,
-    }.get(rating)
-    add("信用与偿债能力（当前评级）", rating_score or 0, 10, rating_score is not None)
+    }
+    stock_name = stock.get("stock_name")
+    st_flag = is_st_stock_name(stock_name)
+    below = is_rating_below(rating)  # None 表示评级缺失
+    if st_flag or below is True:
+        # 真实风险：信用项 0 分且计入分母，避免总分被缺失/低分项抬高
+        reasons = []
+        if st_flag:
+            reasons.append("正股ST")
+        if below is True:
+            reasons.append(f"评级{rating.upper()}")
+        add(f"信用与偿债能力（{'；'.join(reasons)}）", 0, 10, True)
+    elif below is None:
+        # 评级缺失：不把“缺数据”伪装成 0 分，维持剔除分母
+        add("信用与偿债能力（评级缺失）", 0, 10, False)
+    else:
+        add("信用与偿债能力（当前评级）", rating_score_table.get(rating, 0), 10, True)
 
     # 7) 条款风险 5（近 30 日强赎触发天数越少越好）
     s = 0.0

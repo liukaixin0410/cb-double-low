@@ -23,7 +23,11 @@ import pandas as pd  # noqa: E402
 
 from cbquant.backtest.metrics import annualize, max_drawdown, sharpe_ratio  # noqa: E402
 from cbquant.data.providers.stock_profile import StockProfileProvider  # noqa: E402
-from cbquant.strategy.rules import filter_double_low, score_double_low  # noqa: E402
+from cbquant.strategy.rules import (  # noqa: E402
+    credit_risk_reason,
+    filter_double_low,
+    score_double_low,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 LITE = os.environ.get("CB_LITE") == "1"
@@ -95,8 +99,24 @@ def main() -> int:
     last_date = panel["trade_date"].max()
     latest = panel[panel["trade_date"] == last_date].copy()
 
-    signals = filter_double_low(latest).signals
+    # 正股简称：优先用每日刷新的快照（ST 状态最新），发行列表兜底
+    stock_name_map = {
+        str(c).zfill(6): n for c, n in
+        zip(basic["cb_code"].astype(str).str.zfill(6), basic["stock_name"])
+    }
+    lite_profiles_path = REPO / "data/lite/stock_profiles.json"
+    if lite_profiles_path.exists():
+        with open(lite_profiles_path, "r", encoding="utf-8") as fh:
+            _lite_profiles = json.load(fh)
+        for code, prof in _lite_profiles.items():
+            name = prof.get("stock_name")
+            if name:
+                stock_name_map[str(code).zfill(6)] = name
+
+    signal_result = filter_double_low(latest, stock_names=stock_name_map)
+    signals = signal_result.signals
     picked_codes = signals["cb_code"].tolist()
+    credit_blocked = signal_result.rejected.get("ST或评级低于BBB+", 0)
 
     trades = pd.read_csv(REPO / "reports/double_low_only/trades.csv",
                          parse_dates=["trade_date"], dtype={"cb_code": str})
@@ -181,6 +201,12 @@ def main() -> int:
         detail = bond_detail(r["cb_code"], r)
         detail["rank"] = i + 1
         reasons = []
+        credit_reason = credit_risk_reason(
+            detail.get("rating"),
+            stock_name_map.get(r["cb_code"], detail.get("stock_name")),
+        )
+        if credit_reason:
+            reasons.append(credit_reason)
         if bool(r["call_announced"]):
             reasons.append("已公告强赎")
         if r.get("data_flags"):
@@ -204,7 +230,14 @@ def main() -> int:
     missing = alive[~alive["cb_code"].isin(latest_idx.index)]
     for _, m in missing.iterrows():
         detail = bond_detail(m["cb_code"], None)
-        detail.update({"rank": None, "eligible": False, "block_reason": "当日无成交（停牌/未交易）"})
+        credit_reason = credit_risk_reason(
+            detail.get("rating"),
+            stock_name_map.get(m["cb_code"], detail.get("stock_name")),
+        )
+        block = "当日无成交（停牌/未交易）"
+        if credit_reason:
+            block += "；" + credit_reason
+        detail.update({"rank": None, "eligible": False, "block_reason": block})
         all_rows.append(detail)
 
     buys = []
@@ -315,7 +348,12 @@ def main() -> int:
 
     for collection in (all_rows, buys, holds, sells):
         for item in collection:
-            scored = score_double_low(item, stock_profiles.get(item.get("stock_code")))
+            prof = dict(stock_profiles.get(item.get("stock_code")) or {})
+            # ST 判定名称与硬筛选保持同一来源（每日快照优先，发行列表兜底）
+            prof["stock_name"] = (
+                stock_name_map.get(item["cb_code"]) or item.get("stock_name")
+            )
+            scored = score_double_low(item, prof)
             item["score"] = scored["total"]
             item["grade"] = scored["grade"]
             item["buy_line"] = scored["buy_line"]
@@ -335,6 +373,7 @@ def main() -> int:
             "rebalance_days": REBALANCE_DAYS,
             "per_bond_budget": round(INITIAL_CASH * (1 - CASH_WEIGHT) / TOP_N, 0),
             "position_count": len(pos_map),
+            "credit_blocked": credit_blocked,
             "perf": perf,
             "data_version": str(panel["data_version"].iloc[-1]),
         },
