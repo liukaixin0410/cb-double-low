@@ -86,7 +86,10 @@ def main() -> int:
     panel = load_panel()
     events = pd.read_parquet(DATA_DIR / "cb_event.parquet")
     basic = pd.read_parquet(DATA_DIR / "cb_basic.parquet")
-    valuation = pd.read_parquet(DATA_DIR / "cb_valuation.parquet")
+    valuation_path = DATA_DIR / "cb_valuation.parquet"
+    if not valuation_path.exists():
+        valuation_path = REPO / "data/parquet/cb_valuation.parquet"
+    valuation = pd.read_parquet(valuation_path)
 
     panel = attach_call_flag(panel, events)
     last_date = panel["trade_date"].max()
