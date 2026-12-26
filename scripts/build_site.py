@@ -123,6 +123,11 @@ def main() -> int:
         next_reb_estimated = True
 
     info = basic.set_index("cb_code").to_dict("index")
+    bond_quotes_path = REPO / "data/lite/bond_quotes.json"
+    bond_quotes = {}
+    if bond_quotes_path.exists():
+        with open(bond_quotes_path, "r", encoding="utf-8") as fh:
+            bond_quotes = json.load(fh)
     val_latest = (
         valuation.sort_values("trade_date").groupby("cb_code").tail(1).set_index("cb_code").to_dict("index")
     )
@@ -147,6 +152,11 @@ def main() -> int:
             "conversion_price": round(float(row["conversion_price"]), 3) if row is not None and pd.notna(row.get("conversion_price")) else None,
             "rating": meta.get("rating"),
             "issue_size": float(meta.get("issue_size")) if pd.notna(meta.get("issue_size")) else None,
+            "remain_size": (
+                float(bond_quotes[code]["remain_size"])
+                if code in bond_quotes and bond_quotes[code].get("remain_size") is not None
+                else None
+            ),
             "list_date": str(pd.Timestamp(meta["list_date"]).date()) if meta.get("list_date") is not None and pd.notna(meta.get("list_date")) else None,
             "expire_date": str(pd.Timestamp(meta["expire_date"]).date()) if meta.get("expire_date") is not None and pd.notna(meta.get("expire_date")) else None,
             "days_to_maturity": int(row["days_to_maturity"]) if row is not None and pd.notna(row.get("days_to_maturity")) else None,
@@ -250,7 +260,10 @@ def main() -> int:
     spark_codes = list(dict.fromkeys(picked_codes + list(pos_map.keys())))
     recent = panel[panel["cb_code"].isin(spark_codes)].sort_values("trade_date")
     spark = {
-        code: [round(float(v), 2) for v in grp["close"].tail(60).tolist()]
+        code: [
+            [str(d.date()), round(float(v), 2)]
+            for d, v in grp[["trade_date", "close"]].tail(60).itertuples(index=False)
+        ]
         for code, grp in recent.groupby("cb_code")
     }
 

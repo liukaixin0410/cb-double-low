@@ -19,6 +19,7 @@ from cbquant.data.providers.http import HttpClient, load_or_fetch_json
 
 DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 HISTORY_URL = "https://datacenter-web.eastmoney.com/api/data/get"
+PUSH2_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
 
 # 东财列表里 sti 后缀表示有担保，评级本身需还原
 def _clean_rating(value) -> Optional[str]:
@@ -123,6 +124,115 @@ class EastmoneyProvider:
         out["data_version"] = version
         out["source"] = "eastmoney:RPT_BOND_CB_LIST"
         out["completeness_flag"] = "ok"
+        return out
+
+    # ---------- 转债剩余规模（push2：f84 剩余张数 / f20 总市值） ----------
+    def fetch_remaining_sizes(
+        self, cb_codes: list[str], chunk_size: int = 100, retries: int = 3
+    ) -> dict:
+        """批量取转债剩余规模（亿元，面值口径）。
+
+        口径与校验：
+        - ulist 的 f84 = 剩余张数（每张面值 100 元），剩余规模 = f84 / 1e6 亿元；
+        - 板块列表 clist 的 f20 = 总市值（元），剩余规模 = f20 / (f2 × 1e6) 亿元；
+          已实测 f116 总市值 = f84 × 最新价，两条路径恒等。
+        优先用板块列表一次取全市场，缺失代码再用 ulist 分批兜底；
+        网络抖动退避重试，全部失败时由上层保留上一次快照。
+        """
+        import time
+
+        import requests
+
+        codes = {str(c).zfill(6) for c in cb_codes if c}
+        out: dict = {}
+        headers = {"User-Agent": "Mozilla/5.0",
+                   "Referer": "https://quote.eastmoney.com/"}
+
+        # 主路径：可转债板块全量列表（服务端单页最多返回 100 条，必须按实际条数翻页）
+        for attempt in range(retries):
+            try:
+                page = 1
+                collected = 0
+                while True:
+                    resp = requests.get(
+                        "https://push2.eastmoney.com/api/qt/clist/get",
+                        params={
+                            "pn": page, "pz": 100, "po": 1, "np": 1,
+                            "fltt": "2", "invt": "2", "fs": "b:MK0354",
+                            "fields": "f12,f2,f20",
+                        },
+                        headers=headers, timeout=20,
+                    )
+                    payload = resp.json().get("data") or {}
+                    diff = payload.get("diff") or []
+                    for item in diff:
+                        code = str(item.get("f12", "")).zfill(6)
+                        price, mv = item.get("f2"), item.get("f20")
+                        if code in codes and price and mv and price > 0:
+                            out[code] = round(mv / (price * 1e6), 2)
+                    collected += len(diff)
+                    total = payload.get("total") or 0
+                    if not diff or collected >= total:
+                        break
+                    page += 1
+                    time.sleep(0.2)
+                break
+            except Exception:
+                if attempt == retries - 1:
+                    break
+                time.sleep(1.0 * (attempt + 1))
+
+        # 兜底：ulist f84 分批
+        missing = sorted(codes - set(out))
+        for i in range(0, len(missing), chunk_size):
+            chunk = missing[i:i + chunk_size]
+            secids = ",".join(
+                ("1." if c.startswith(("11", "13")) else "0.") + c for c in chunk
+            )
+            for attempt in range(retries):
+                try:
+                    resp = requests.get(
+                        PUSH2_URL,
+                        params={"secids": secids, "fields": "f12,f2,f84",
+                                "fltt": "2", "invt": "2"},
+                        headers=headers, timeout=20,
+                    )
+                    diff = ((resp.json().get("data") or {}).get("diff")) or []
+                    for item in diff:
+                        code = str(item.get("f12", "")).zfill(6)
+                        f84 = item.get("f84")
+                        if code and isinstance(f84, (int, float)) and f84 > 0:
+                            out[code] = round(f84 / 1e6, 2)
+                    break
+                except Exception:
+                    if attempt == retries - 1:
+                        break
+                    time.sleep(1.0 * (attempt + 1))
+            time.sleep(0.2)
+
+        # 再兜底：单券 stock/get。ulist 批量端点在部分网络会被断连，
+        # 而 stock/get 在 push2 / 82.push2 / push2his 子域均可访问；
+        # 退市券 f84 为字符串 "-"，按缺失处理。
+        still_missing = sorted(codes - set(out))
+        hosts = ("push2.eastmoney.com", "82.push2.eastmoney.com",
+                 "push2his.eastmoney.com")
+        for code in still_missing:
+            secid = ("1." if code.startswith(("11", "13")) else "0.") + code
+            for host in hosts:
+                try:
+                    resp = requests.get(
+                        f"https://{host}/api/qt/stock/get",
+                        params={"secid": secid, "fields": "f57,f84",
+                                "fltt": "2", "invt": "2"},
+                        headers=headers, timeout=15,
+                    )
+                    f84 = (resp.json().get("data") or {}).get("f84")
+                    if isinstance(f84, (int, float)) and f84 > 0:
+                        out[code] = round(f84 / 1e6, 2)
+                        break
+                except Exception:
+                    continue
+            time.sleep(0.12)
         return out
 
     # ---------- 单券历史估值 ----------

@@ -72,7 +72,12 @@
   .kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:12.5px}
   .kv .k{color:var(--muted)}
   .close{position:absolute;top:14px;right:18px;cursor:pointer;color:var(--muted);font-size:18px}
-  .spark{width:100%;height:70px;margin:14px 0}
+  .spark-wrap{position:relative;margin:14px 0 4px}
+  .spark-tip{position:absolute;display:none;pointer-events:none;background:#0b0e14;
+    border:1px solid var(--line);border-radius:4px;padding:5px 9px;font-size:11px;
+    white-space:nowrap;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.55)}
+  .spark-tip .t-date{color:var(--muted)}
+  .spark-tip .t-price{color:var(--accent);font-size:12px;margin-top:1px}
   footer{color:#5c677a;font-size:11px;padding:20px 24px;border-top:1px solid var(--line)}
 </style>
 </head>
@@ -242,9 +247,13 @@ function table(el, cols, rows, opts={}){
   });
 }
 
+const remainCol = {key:'remain_size', label:'剩余规模(亿)', r:1,
+  fmt:v=>v!=null?fmt(v,2):'—'};
+
 const baseCols = [
   {key:'cb_code', label:'代码'},
   {key:'cb_name', label:'名称'},
+  remainCol,
   {key:'price', label:'参考价', r:1, fmt:v=>fmt(v,3)},
   {key:'double_low', label:'双低值', r:1, fmt:v=>fmt(v,2)},
   {key:'premium', label:'转股溢价率', r:1, fmt:v=>pct(v)},
@@ -271,6 +280,7 @@ function renderOps(){
     {key:'rank', label:'排名', r:1},
     {key:'cb_code', label:'代码'},
     {key:'cb_name', label:'名称'},
+    remainCol,
     {key:'price', label:'现价', r:1, fmt:v=>fmt(v,3)},
     {key:'double_low', label:'双低值', r:1, fmt:v=>fmt(v,2)},
     {key:'score', label:'评分', r:1, fmt:scoreCell},
@@ -288,6 +298,7 @@ function renderOps(){
 
   const sellCols = [
     {key:'cb_code', label:'代码'},{key:'cb_name', label:'名称'},
+    remainCol,
     {key:'score', label:'评分', r:1, fmt:scoreCell},
     {key:'shares', label:'回测持仓(张)', r:1},
     {key:'avg_cost', label:'成本价', r:1, fmt:v=>fmt(v,3)},
@@ -302,6 +313,7 @@ function renderPositions(){
   const rows = [...DATA.holds, ...DATA.sells];
   const cols = [
     {key:'cb_code', label:'代码'},{key:'cb_name', label:'名称'},
+    remainCol,
     {key:'score', label:'评分', r:1, fmt:scoreCell},
     {key:'shares', label:'持仓(张)', r:1},
     {key:'avg_cost', label:'成本价', r:1, fmt:v=>fmt(v,3)},
@@ -330,6 +342,7 @@ function renderAll(){
     {key:'rank', label:'双低排名', r:1},
     {key:'cb_code', label:'代码'},
     {key:'cb_name', label:'名称'},
+    remainCol,
     {key:'price', label:'现价', r:1, fmt:v=>fmt(v,3)},
     {key:'double_low', label:'双低值', r:1, fmt:v=>fmt(v,2)},
     {key:'score', label:'评分', r:1, fmt:scoreCell},
@@ -411,12 +424,104 @@ function renderCharts(){
   lineChart(document.getElementById('ddChart'), dd, '#f0b429', '#f0b429', true);
 }
 
-function sparkline(values){
-  if(!values || values.length<2) return '';
-  const w=460,h=70,min=Math.min(...values),max=Math.max(...values),span=(max-min)||1;
-  const pts = values.map((v,i)=>`${(i*(w-8)/ (values.length-1)+4).toFixed(1)},${(h-6-(v-min)*(h-14)/span).toFixed(1)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none"
-    stroke="#3fd0c9" stroke-width="1.5"/></svg>`;
+const SPARK_W = 460, SPARK_H = 150;
+const SPARK_PAD = {l:46, r:12, t:12, b:24};
+
+function sparkline(points){
+  if(!points || points.length<2) return '';
+  const {l,r,t,b} = SPARK_PAD;
+  const vals = points.map(p=>p[1]);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  const span = (max-min)||1;
+  min -= span*0.06; max += span*0.06;
+  const n = points.length;
+  const X = i => l + i*(SPARK_W-l-r)/(n-1);
+  const Y = v => t + (max-v)*(SPARK_H-t-b)/(max-min);
+  const line = points.map((p,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const area = line + `L${X(n-1).toFixed(1)},${SPARK_H-b}L${l},${SPARK_H-b}Z`;
+  const yTicks = [0,.25,.5,.75,1].map(k=>{
+    const v = max - k*(max-min);
+    const yy = t + k*(SPARK_H-t-b);
+    return `<line x1="${l}" x2="${SPARK_W-r}" y1="${yy}" y2="${yy}" stroke="#1e2836"/>
+      <text x="${l-7}" y="${yy+3.5}" fill="#6b7789" font-size="10" text-anchor="end">${v.toFixed(2)}</text>`;
+  }).join('');
+  const labelIdx = [...new Set([0, Math.round((n-1)/4), Math.round((n-1)/2),
+    Math.round(3*(n-1)/4), n-1])];
+  const xLabels = labelIdx.map(i=>{
+    const dt = String(points[i][0]);
+    const label = dt.length >= 10 ? dt.slice(5) : dt;
+    const anchor = i===0 ? 'start' : (i===n-1 ? 'end' : 'middle');
+    return `<text x="${X(i)}" y="${SPARK_H-6}" fill="#6b7789" font-size="10"
+      text-anchor="${anchor}">${label}</text>`;
+  }).join('');
+  return `<div class="spark-wrap" id="sparkWrap">
+    <svg id="sparkSvg" width="100%" height="${SPARK_H}" viewBox="0 0 ${SPARK_W} ${SPARK_H}">
+      ${yTicks}
+      <path d="${area}" fill="#3fd0c9" opacity="0.12"/>
+      <path d="${line}" fill="none" stroke="#3fd0c9" stroke-width="1.6"/>
+      ${xLabels}
+      <line id="sparkCross" y1="${t}" y2="${SPARK_H-b}" stroke="#8b97ab"
+        stroke-width="1" stroke-dasharray="3,3" style="display:none"/>
+      <circle id="sparkDot" r="3.5" fill="#3fd0c9" stroke="#0b0e14"
+        stroke-width="1.5" style="display:none"/>
+      <rect id="sparkOverlay" x="${l}" y="${t}" width="${SPARK_W-l-r}"
+        height="${SPARK_H-t-b}" fill="transparent"/>
+    </svg>
+    <div class="spark-tip" id="sparkTip"></div>
+  </div>`;
+}
+
+function bindSparkChart(points){
+  const svg = document.getElementById('sparkSvg');
+  if(!svg || !points || points.length < 2) return;
+  const {l,r,t,b} = SPARK_PAD;
+  const vals = points.map(p=>p[1]);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  const span = (max-min)||1;
+  min -= span*0.06; max += span*0.06;
+  const n = points.length;
+  const X = i => l + i*(SPARK_W-l-r)/(n-1);
+  const Y = v => t + (max-v)*(SPARK_H-t-b)/(max-min);
+  const cross = document.getElementById('sparkCross');
+  const dot = document.getElementById('sparkDot');
+  const tip = document.getElementById('sparkTip');
+  const wrap = document.getElementById('sparkWrap');
+  const overlay = document.getElementById('sparkOverlay');
+
+  function move(e){
+    const ctm = svg.getScreenCTM();
+    if(!ctm) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const loc = pt.matrixTransform(ctm.inverse());
+    let i = Math.round((loc.x-l)/(SPARK_W-l-r)*(n-1));
+    i = Math.max(0, Math.min(n-1, i));
+    const date = String(points[i][0]);
+    const price = Number(points[i][1]);
+    const cx = X(i), cy = Y(price);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx);
+    cross.style.display = 'block';
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', cy);
+    dot.style.display = 'block';
+    tip.innerHTML = `<div class="t-date">${date}</div>
+      <div class="t-price num">${price.toFixed(3)} 元</div>`;
+    tip.style.display = 'block';
+    const wr = wrap.getBoundingClientRect();
+    const svgW = svg.getBoundingClientRect().width;
+    const plotRight = (SPARK_W - r) / SPARK_W * svgW;
+    let left = e.clientX - wr.left + 14;
+    if(left + tip.offsetWidth > plotRight)
+      left = e.clientX - wr.left - tip.offsetWidth - 14;
+    tip.style.left = Math.max(4, left) + 'px';
+    tip.style.top = Math.max(4, e.clientY - wr.top - tip.offsetHeight/2) + 'px';
+  }
+  function leave(){
+    cross.style.display = 'none';
+    dot.style.display = 'none';
+    tip.style.display = 'none';
+  }
+  overlay.addEventListener('pointermove', move);
+  overlay.addEventListener('pointerleave', leave);
 }
 
 function openDrawerByCode(code){
@@ -431,6 +536,7 @@ function openDrawer(r){
     ['正股', `${r.stock_name||''} ${r.stock_code||''}`],
     ['评级', r.rating||'—'],
     ['发行规模', r.issue_size? r.issue_size+' 亿元':'—'],
+    ['剩余规模', r.remain_size!=null? r.remain_size+' 亿元':'—'],
     ['上市日', r.list_date||'—'], ['到期日', r.expire_date||'—'],
     ['剩余期限', r.days_to_maturity!=null? r.days_to_maturity+' 天':'—'],
     ['转股价', fmt(r.conversion_price,3)],
@@ -457,7 +563,7 @@ function openDrawer(r){
     ['正股现价', fmt(s.price,3)],
     ['总市值', s.total_mv!=null? fmt(s.total_mv,2)+' 亿元':'—'],
     ['流通市值', s.float_mv!=null? fmt(s.float_mv,2)+' 亿元':'—'],
-    ['市盈率 PE(TTM)', fmt(s.pe_ttm,2)],
+    ['市盈率 PE（动态）', fmt(s.pe_ttm,2)],
     ['市净率 PB', fmt(s.pb,2)],
     ['ROE', s.roe!=null? fmt(s.roe,2)+'%':'—'],
     ['毛利率', s.gross_margin!=null? fmt(s.gross_margin,2)+'%':'—'],
@@ -465,6 +571,19 @@ function openDrawer(r){
     ['归母净利增速', s.profit_growth!=null? pct(s.profit_growth):'—'],
     ['财报期', s.report_period || '—'],
   ];
+  const annual = Array.isArray(s.annual) ? s.annual : [];
+  const annualHtml = annual.length ? `
+    <h3 style="margin-top:18px">近 10 年年度财务 <span style="font-size:11px;color:var(--muted);font-weight:400">历年年报口径</span></h3>
+    <table style="font-size:12px">
+      <thead><tr><th>年份</th><th class="r">加权 ROE</th><th class="r">净利润(亿元)</th></tr></thead>
+      <tbody>${annual.map(a=>{
+        const cls = a.net_profit_yi==null ? '' : (a.net_profit_yi>=0 ? 'up' : 'down');
+        return `<tr><td>${a.year}</td>
+          <td class="r num">${a.roe!=null?fmt(a.roe,2)+'%':'—'}</td>
+          <td class="r num ${cls}">${a.net_profit_yi!=null?fmt(a.net_profit_yi,2):'—'}</td></tr>`;
+      }).join('')}</tbody>
+    </table>
+    <div class="note" style="margin-top:8px;font-size:11px">ROE 为东财「加权净资产收益率」指标原值（非自行计算）；净利润取利润表严格科目「净利润」（含少数股东损益），不是归母净利润；单位亿元。</div>` : '';
   document.getElementById('drawerBody').innerHTML = `
     <h3>${r.cb_name} <span class="num" style="color:var(--muted);font-size:13px">${r.cb_code}</span></h3>
     <div class="sub">最近 60 个交易日收盘价</div>
@@ -477,8 +596,10 @@ function openDrawer(r){
     </table>
     <div class="note" style="margin-top:10px;font-size:11px">总分 = 实际得分 ÷ 有数据分项满分 × 100（缺失分项不计入分母）。到期收益率未接入；正股基本面为当前快照，非历史值；信用项用当前评级作弱代理。</div>
     <h3 style="margin-top:18px">正股信息 <span style="font-size:11px;color:var(--warn);font-weight:400">当前快照，非历史值</span></h3>
-    <div class="kv">${stockRows.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>`;
+    <div class="kv">${stockRows.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>
+    ${annualHtml}`;
   document.getElementById('drawer').classList.add('on');
+  bindSparkChart(DATA.spark[r.cb_code]);
 }
 function closeDrawer(){ document.getElementById('drawer').classList.remove('on'); }
 

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -29,6 +30,7 @@ import pandas as pd  # noqa: E402
 
 from cbquant.data.providers.eastmoney import EastmoneyProvider  # noqa: E402
 from cbquant.data.providers.sina import SinaProvider  # noqa: E402
+from cbquant.data.providers.stock_profile import StockProfileProvider  # noqa: E402
 from cbquant.data.providers.tencent import TencentProvider  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -334,6 +336,39 @@ def main() -> int:
         f"新增 {len(fresh)} 行，覆盖 {fresh['cb_code'].nunique()} 只；最新交易日 {latest_date.date()}；"
         f"成交额沿用旧值 {amount_missing} 只"
     )
+
+    # 刷新正股快照：行情每日更新，财务沿用已提交的历史值（云端新浪财务接口可能不可达）
+    profile_path = LITE / "stock_profiles.json"
+    prior_profiles = {}
+    if profile_path.exists():
+        with open(profile_path, "r", encoding="utf-8") as fh:
+            prior_profiles = json.load(fh)
+    stock_codes = sorted({
+        info.get(c, {}).get("stock_code")
+        for c in latest_codes.unique()
+        if info.get(c, {}).get("stock_code")
+    })
+    profiles = StockProfileProvider().refresh_snapshots(stock_codes, prior_profiles)
+    with open(profile_path, "w", encoding="utf-8") as fh:
+        json.dump(profiles, fh, ensure_ascii=False)
+    quote_ok = sum(1 for v in profiles.values() if v.get("price") is not None)
+    print(f"正股快照刷新：{quote_ok}/{len(profiles)} 只有现价")
+
+    # 刷新转债剩余规模（东财 push2，f84 剩余张数）；失败时保留上一次快照不覆盖
+    bond_quote_path = LITE / "bond_quotes.json"
+    prior_bond_quotes = {}
+    if bond_quote_path.exists():
+        with open(bond_quote_path, "r", encoding="utf-8") as fh:
+            prior_bond_quotes = json.load(fh)
+    try:
+        remain = EastmoneyProvider().fetch_remaining_sizes(list(latest_codes.unique()))
+        for code, size in remain.items():
+            prior_bond_quotes[code] = {"remain_size": size, "trade_date": str(latest_date.date())}
+        with open(bond_quote_path, "w", encoding="utf-8") as fh:
+            json.dump(prior_bond_quotes, fh, ensure_ascii=False)
+        print(f"转债剩余规模刷新：{len(remain)} 只")
+    except Exception as exc:
+        print(f"转债剩余规模刷新失败，沿用旧快照：{type(exc).__name__}: {exc}")
 
     env = dict(os.environ, CB_LITE="1", CB_SKIP_STOCK="1")
     subprocess.run([sys.executable, str(REPO / "scripts/build_site.py")], check=True, env=env)
