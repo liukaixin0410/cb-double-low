@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from cbquant.data.history import merge_closes  # noqa: E402
 from cbquant.data.providers.eastmoney import EastmoneyProvider  # noqa: E402
 from cbquant.data.providers.sina import SinaProvider  # noqa: E402
 from cbquant.data.providers.stock_profile import StockProfileProvider  # noqa: E402
@@ -271,6 +272,19 @@ def main() -> int:
 
     panel = pd.concat([panel, fresh], ignore_index=True)
     panel = panel.drop_duplicates(subset=["cb_code", "trade_date"], keep="last")
+
+    # 收盘价追加到长历史库（详情抽屉近 5 年走势图）；失败不阻塞页面构建
+    hist_path = LITE / "bond_close_hist.parquet"
+    try:
+        hist = pd.read_parquet(hist_path) if hist_path.exists() else None
+        close_rows = fresh.loc[fresh["close"].notna(), ["cb_code", "trade_date", "close"]]
+        if not close_rows.empty:
+            hist = merge_closes(hist, close_rows.to_dict("records"))
+            hist.to_parquet(hist_path, index=False)
+            print(f"收盘价历史库追加 {len(close_rows)} 行（{close_rows['cb_code'].nunique()} 只）")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[警告] 收盘价历史库更新失败，沿用旧库：{type(exc).__name__}: {str(exc)[:150]}")
+
     latest_date = panel["trade_date"].max()
 
     val_df = pd.DataFrame(val_rows)

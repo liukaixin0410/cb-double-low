@@ -22,6 +22,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from cbquant.backtest.metrics import annualize, max_drawdown, sharpe_ratio  # noqa: E402
+from cbquant.data.history import select_close_series  # noqa: E402
 from cbquant.data.providers.stock_profile import StockProfileProvider  # noqa: E402
 from cbquant.strategy.rules import (  # noqa: E402
     credit_risk_reason,
@@ -289,16 +290,27 @@ def main() -> int:
         else:
             holds.append(detail)
 
-    # 迷你走势：前 10 + 持仓，最近 60 个交易日收盘
+    # 迷你走势：前 10 + 持仓，近 5 年收盘价（独立长历史库；缺失时回退面板最近 60 日）
     spark_codes = list(dict.fromkeys(picked_codes + list(pos_map.keys())))
+    if LITE:
+        hist_path = DATA_DIR / "bond_close_hist.parquet"
+        if not hist_path.exists():
+            hist_path = REPO / "data/parquet/cb_daily.parquet"
+    else:
+        hist_path = DATA_DIR / "cb_daily.parquet"
+    close_hist = pd.read_parquet(hist_path) if hist_path.exists() else None
     recent = panel[panel["cb_code"].isin(spark_codes)].sort_values("trade_date")
-    spark = {
+    spark_fallback = {
         code: [
             [str(d.date()), round(float(v), 2)]
             for d, v in grp[["trade_date", "close"]].tail(60).itertuples(index=False)
         ]
         for code, grp in recent.groupby("cb_code")
     }
+    spark = {}
+    for code in spark_codes:
+        series = select_close_series(close_hist, code, last_date, years=5)
+        spark[code] = series if series else spark_fallback.get(code, [])
 
     eq = equity.sort_values("trade_date")
     values = eq["equity"].astype(float)

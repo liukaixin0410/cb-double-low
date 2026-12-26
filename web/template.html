@@ -447,9 +447,12 @@ function sparkline(points){
   }).join('');
   const labelIdx = [...new Set([0, Math.round((n-1)/4), Math.round((n-1)/2),
     Math.round(3*(n-1)/4), n-1])];
+  const spanDays = (new Date(points[n-1][0]) - new Date(points[0][0])) / 864e5;
+  const longRange = spanDays > 400;
   const xLabels = labelIdx.map(i=>{
     const dt = String(points[i][0]);
-    const label = dt.length >= 10 ? dt.slice(5) : dt;
+    const label = longRange ? dt.slice(0,7)
+      : (dt.length >= 10 ? dt.slice(5) : dt);
     const anchor = i===0 ? 'start' : (i===n-1 ? 'end' : 'middle');
     return `<text x="${X(i)}" y="${SPARK_H-6}" fill="#6b7789" font-size="10"
       text-anchor="${anchor}">${label}</text>`;
@@ -524,6 +527,14 @@ function bindSparkChart(points){
   overlay.addEventListener('pointerleave', leave);
 }
 
+function sparkRangeLabel(points){
+  if(!points || points.length < 2) return '收盘价走势（暂无历史数据）';
+  const first = String(points[0][0]), last = String(points[points.length-1][0]);
+  const spanYears = (new Date(last) - new Date(first)) / (365.25*864e5);
+  const range = spanYears >= 4.8 ? '近 5 年收盘价' : '上市以来收盘价';
+  return `${range}（${first} 至 ${last}，共 ${points.length} 个交易日）`;
+}
+
 function openDrawerByCode(code){
   const all = [...DATA.buys, ...DATA.holds, ...DATA.sells];
   const row = all.find(r=>r.cb_code===code);
@@ -586,7 +597,7 @@ function openDrawer(r){
     <div class="note" style="margin-top:8px;font-size:11px">ROE 为东财「加权净资产收益率」指标原值（非自行计算）；净利润取利润表严格科目「净利润」（含少数股东损益），不是归母净利润；单位亿元。</div>` : '';
   document.getElementById('drawerBody').innerHTML = `
     <h3>${r.cb_name} <span class="num" style="color:var(--muted);font-size:13px">${r.cb_code}</span></h3>
-    <div class="sub">最近 60 个交易日收盘价</div>
+    <div class="sub">${sparkRangeLabel(DATA.spark[r.cb_code])}</div>
     ${sparkline(DATA.spark[r.cb_code])}
     <div class="kv">${kvs.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>
     <h3 style="margin-top:18px">策略评分 <span style="font-size:12px;color:var(--muted);font-weight:400">${fmt(r.score,1)} 分 · ${r.grade} 级 · ${r.buy_line?'达到 70 分买入线':'未达 70 分买入线'}</span></h3>
@@ -594,7 +605,7 @@ function openDrawer(r){
       <thead><tr><th>分项</th><th class="r">得分</th><th class="r">满分</th></tr></thead>
       <tbody>${(r.score_parts||[]).map(p=>`<tr><td>${p.name}</td><td class="r num">${fmt(p.score,1)}</td><td class="r num">${p.max||'不计'}</td></tr>`).join('')}</tbody>
     </table>
-    <div class="note" style="margin-top:10px;font-size:11px">总分 = 实际得分 ÷ 有数据分项满分 × 100（缺失分项不计入分母）。到期收益率未接入；正股基本面为当前快照，非历史值；信用项用当前评级作弱代理。</div>
+    <div class="note" style="margin-top:10px;font-size:11px">总分 = 实际得分 ÷ 有数据分项满分 × 100（缺失分项不计入分母）。到期收益率未接入；正股基本面为当前快照，非历史值；信用项命中正股 ST 或评级低于 BBB+ 时按 0 分计入分母，评级缺失则不计入。</div>
     <h3 style="margin-top:18px">正股信息 <span style="font-size:11px;color:var(--warn);font-weight:400">当前快照，非历史值</span></h3>
     <div class="kv">${stockRows.map(([k,v])=>`<div class="k">${k}</div><div>${v}</div>`).join('')}</div>
     ${annualHtml}`;
