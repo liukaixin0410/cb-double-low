@@ -118,6 +118,56 @@ def fetch_stock_recent(code: str, market: str, tx: TencentProvider,
     return out
 
 
+def refresh_snapshots_and_build(latest_codes, latest_date, basic, workers: int = 6) -> None:
+    """刷新正股快照、转债剩余规模，再重建页面。
+
+    即使当日没有新交易数据（周末/假日）也会执行：行情快照与剩余规模是
+    独立于行情增量的字段，失败时各自保留上一次快照，绝不覆盖成空值。
+    """
+    info = basic.set_index("cb_code").to_dict("index")
+
+    # 正股快照：行情每日更新，财务沿用已提交的历史值（云端财务接口可能不可达）
+    profile_path = LITE / "stock_profiles.json"
+    prior_profiles = {}
+    if profile_path.exists():
+        with open(profile_path, "r", encoding="utf-8") as fh:
+            prior_profiles = json.load(fh)
+    stock_codes = sorted({
+        info.get(c, {}).get("stock_code")
+        for c in latest_codes.unique()
+        if info.get(c, {}).get("stock_code")
+    })
+    profiles = StockProfileProvider().refresh_snapshots(
+        stock_codes, prior_profiles, workers=workers
+    )
+    with open(profile_path, "w", encoding="utf-8") as fh:
+        json.dump(profiles, fh, ensure_ascii=False)
+    quote_ok = sum(1 for v in profiles.values() if v.get("price") is not None)
+    print(f"正股快照刷新：{quote_ok}/{len(profiles)} 只有现价")
+
+    # 转债剩余规模（东财 push2）；失败时保留上一次快照不覆盖
+    bond_quote_path = LITE / "bond_quotes.json"
+    prior_bond_quotes = {}
+    if bond_quote_path.exists():
+        with open(bond_quote_path, "r", encoding="utf-8") as fh:
+            prior_bond_quotes = json.load(fh)
+    try:
+        remain = EastmoneyProvider().fetch_remaining_sizes(list(latest_codes.unique()))
+        for code, size in remain.items():
+            prior_bond_quotes[code] = {
+                "remain_size": size,
+                "trade_date": str(latest_date.date()) if hasattr(latest_date, "date") else str(latest_date),
+            }
+        with open(bond_quote_path, "w", encoding="utf-8") as fh:
+            json.dump(prior_bond_quotes, fh, ensure_ascii=False)
+        print(f"转债剩余规模刷新：{len(remain)} 只")
+    except Exception as exc:
+        print(f"转债剩余规模刷新失败，沿用旧快照：{type(exc).__name__}: {exc}")
+
+    env = dict(os.environ, CB_LITE="1", CB_SKIP_STOCK="1")
+    subprocess.run([sys.executable, str(REPO / "scripts/build_site.py")], check=True, env=env)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=6)
@@ -203,8 +253,10 @@ def main() -> int:
         return 1
 
     if not new_close_rows:
-        max_seen = last_date
-        print(f"没有新交易数据（可能非交易日），保留旧页面。")
+        latest_date = panel["trade_date"].max()
+        latest_codes = panel.loc[panel["trade_date"] == latest_date, "cb_code"]
+        print("没有新交易数据（可能非交易日），仅刷新正股快照与剩余规模。")
+        refresh_snapshots_and_build(latest_codes, latest_date, basic, workers=args.workers)
         return 0
 
     fresh = pd.DataFrame(new_close_rows).drop_duplicates(["cb_code", "trade_date"], keep="last")
@@ -337,41 +389,7 @@ def main() -> int:
         f"成交额沿用旧值 {amount_missing} 只"
     )
 
-    # 刷新正股快照：行情每日更新，财务沿用已提交的历史值（云端新浪财务接口可能不可达）
-    profile_path = LITE / "stock_profiles.json"
-    prior_profiles = {}
-    if profile_path.exists():
-        with open(profile_path, "r", encoding="utf-8") as fh:
-            prior_profiles = json.load(fh)
-    stock_codes = sorted({
-        info.get(c, {}).get("stock_code")
-        for c in latest_codes.unique()
-        if info.get(c, {}).get("stock_code")
-    })
-    profiles = StockProfileProvider().refresh_snapshots(stock_codes, prior_profiles)
-    with open(profile_path, "w", encoding="utf-8") as fh:
-        json.dump(profiles, fh, ensure_ascii=False)
-    quote_ok = sum(1 for v in profiles.values() if v.get("price") is not None)
-    print(f"正股快照刷新：{quote_ok}/{len(profiles)} 只有现价")
-
-    # 刷新转债剩余规模（东财 push2，f84 剩余张数）；失败时保留上一次快照不覆盖
-    bond_quote_path = LITE / "bond_quotes.json"
-    prior_bond_quotes = {}
-    if bond_quote_path.exists():
-        with open(bond_quote_path, "r", encoding="utf-8") as fh:
-            prior_bond_quotes = json.load(fh)
-    try:
-        remain = EastmoneyProvider().fetch_remaining_sizes(list(latest_codes.unique()))
-        for code, size in remain.items():
-            prior_bond_quotes[code] = {"remain_size": size, "trade_date": str(latest_date.date())}
-        with open(bond_quote_path, "w", encoding="utf-8") as fh:
-            json.dump(prior_bond_quotes, fh, ensure_ascii=False)
-        print(f"转债剩余规模刷新：{len(remain)} 只")
-    except Exception as exc:
-        print(f"转债剩余规模刷新失败，沿用旧快照：{type(exc).__name__}: {exc}")
-
-    env = dict(os.environ, CB_LITE="1", CB_SKIP_STOCK="1")
-    subprocess.run([sys.executable, str(REPO / "scripts/build_site.py")], check=True, env=env)
+    refresh_snapshots_and_build(latest_codes, latest_date, basic, workers=args.workers)
     return 0
 
 
